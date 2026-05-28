@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Music Player</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: #13131a;
+      --surface2: #1c1c26;
+      --border: rgba(255,255,255,0.08);
+      --accent: #a78bfa;
+      --accent2: #34d399;
+      --text: #f2f2f5;
+      --muted: #6b6b80;
+      --danger: #f87171;
+    }
+
+    html, body {
+      height: 100%; width: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Outfit', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .screen {
+      height: 100dvh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Ambient glow background */
+    .glow {
+      position: fixed; pointer-events: none; z-index: 0;
+      border-radius: 50%; filter: blur(60px); opacity: 0.18;
+      transition: background 1s ease;
+    }
+    .glow1 { width: 300px; height: 300px; background: var(--accent); top: -80px; right: -60px; animation: g1 10s ease-in-out infinite alternate; }
+    .glow2 { width: 250px; height: 250px; background: var(--accent2); bottom: 60px; left: -80px; animation: g2 8s ease-in-out infinite alternate; }
+    @keyframes g1 { to { transform: translate(-20px, 30px) scale(1.15); } }
+    @keyframes g2 { to { transform: translate(20px, -20px) scale(1.1); } }
+
+    /* ── TABS ── */
+    .tabs {
+      display: flex; z-index: 10; position: relative;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      flex: 1; padding: 14px 0 12px;
+      background: none; border: none; cursor: pointer;
+      font-family: 'Outfit', sans-serif;
+      font-size: 13px; font-weight: 500;
+      color: var(--muted); letter-spacing: 0.03em;
+      border-bottom: 2px solid transparent;
+      transition: color 0.2s, border-color 0.2s;
+      touch-action: manipulation;
+    }
+    .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* ── PAGES ── */
+    .page { display: none; flex: 1; overflow: hidden; flex-direction: column; position: relative; z-index: 1; }
+    .page.active { display: flex; }
+
+    /* ══ NOW PLAYING PAGE ══ */
+    .np-scroll { flex: 1; overflow-y: auto; padding: 0 20px 20px; -webkit-overflow-scrolling: touch; }
+    .np-scroll::-webkit-scrollbar { display: none; }
+
+    /* Art */
+    .art-container { margin: 24px auto 20px; width: min(72vw, 280px); aspect-ratio: 1/1; position: relative; }
+    .art-shadow {
+      position: absolute; inset: -16px;
+      background: radial-gradient(circle, rgba(167,139,250,0.25) 0%, transparent 70%);
+      border-radius: 50%; animation: artGlow 3s ease-in-out infinite alternate;
+    }
+    @keyframes artGlow { to { opacity: 0.4; transform: scale(1.08); } }
+    .art-box {
+      width: 100%; height: 100%;
+      border-radius: 24px;
+      background: var(--surface2);
+      display: flex; align-items: center; justify-content: center;
+      position: relative; overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .art-gradient {
+      position: absolute; inset: 0;
+      background: linear-gradient(135deg, #1a1030 0%, #0f1a20 50%, #1a1020 100%);
+      transition: opacity 0.8s;
+    }
+    .art-note { font-size: 64px; line-height: 1; opacity: 0.12; position: relative; z-index: 1; user-select: none; }
+    .art-rings {
+      position: absolute; inset: 0; display: flex;
+      align-items: center; justify-content: center; z-index: 2;
+    }
+    .ring {
+      position: absolute; border-radius: 50%;
+      border: 1.5px solid var(--accent);
+      animation: ringPulse 2.4s ease-out infinite;
+      opacity: 0;
+    }
+    .ring:nth-child(1) { width: 60px; height: 60px; }
+    .ring:nth-child(2) { width: 100px; height: 100px; animation-delay: 0.8s; }
+    .ring:nth-child(3) { width: 140px; height: 140px; animation-delay: 1.6s; }
+    @keyframes ringPulse { 0% { opacity: 0.6; transform: scale(0.5); } 100% { opacity: 0; transform: scale(1); } }
+    .art-rings.paused .ring { animation-play-state: paused; }
+
+    /* Track info */
+    .np-info { text-align: center; margin-bottom: 20px; padding: 0 8px; }
+    .np-title { font-size: 20px; font-weight: 700; color: var(--text); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .np-sub { font-size: 12px; color: var(--muted); font-family: 'DM Mono', monospace; letter-spacing: 0.04em; }
+
+    /* Progress */
+    .np-progress { margin-bottom: 20px; }
+    .prog-track {
+      height: 4px; background: var(--surface2);
+      border-radius: 2px; position: relative;
+      cursor: pointer; touch-action: none;
+      margin-bottom: 8px;
+    }
+    .prog-fill { height: 100%; border-radius: 2px; background: var(--accent); width: 0%; pointer-events: none; }
+    .prog-thumb {
+      position: absolute; top: 50%; transform: translate(-50%, -50%);
+      width: 16px; height: 16px; border-radius: 50%;
+      background: var(--text); left: 0%;
+      box-shadow: 0 0 10px rgba(167,139,250,0.5);
+      pointer-events: none; transition: left 0.1s linear;
+    }
+    .prog-input {
+      position: absolute; inset: -12px 0; opacity: 0;
+      cursor: pointer; width: 100%; height: 28px;
+      touch-action: none;
+    }
+    .prog-times { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); font-family: 'DM Mono', monospace; }
+
+    /* Controls */
+    .np-controls { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; padding: 0 4px; }
+    .ctrl {
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); width: 48px; height: 48px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 50%; touch-action: manipulation;
+      transition: color 0.15s, background 0.15s;
+    }
+    .ctrl:active { background: var(--surface2); }
+    .ctrl.on { color: var(--accent); }
+    .ctrl svg { width: 22px; height: 22px; }
+    .play-ctrl {
+      width: 64px; height: 64px;
+      background: var(--accent);
+      border: none; border-radius: 50%; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: manipulation;
+      box-shadow: 0 4px 24px rgba(167,139,250,0.4);
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+    .play-ctrl:active { transform: scale(0.94); box-shadow: 0 2px 12px rgba(167,139,250,0.3); }
+    .play-ctrl svg { width: 26px; height: 26px; color: #0a0a0f; }
+
+    /* Volume */
+    .np-vol { display: flex; align-items: center; gap: 12px; padding: 0 4px; }
+    .np-vol svg { width: 18px; height: 18px; color: var(--muted); flex-shrink: 0; }
+    .vol-range {
+      flex: 1; -webkit-appearance: none; appearance: none;
+      height: 4px; border-radius: 2px; background: var(--surface2); outline: none; cursor: pointer;
+    }
+    .vol-range::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px;
+      border-radius: 50%; background: var(--text); cursor: pointer;
+    }
+
+    /* ══ PLAYLIST PAGE ══ */
+    .pl-page-inner { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .pl-topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 20px 10px; flex-shrink: 0;
+    }
+    .pl-title-txt { font-size: 18px; font-weight: 700; }
+    .pl-count { font-size: 12px; color: var(--muted); font-family: 'DM Mono', monospace; }
+    .pl-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .pl-list::-webkit-scrollbar { display: none; }
+    .pl-empty-msg { padding: 40px 20px; text-align: center; color: var(--muted); font-size: 14px; font-family: 'DM Mono', monospace; }
+    .pl-row {
+      display: flex; align-items: center; gap: 12px;
+      padding: 13px 20px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer; touch-action: manipulation;
+      transition: background 0.1s;
+      -webkit-user-select: none; user-select: none;
+    }
+    .pl-row:active { background: var(--surface2); }
+    .pl-row.active { background: rgba(167,139,250,0.07); }
+    .pl-idx { width: 20px; text-align: right; font-size: 12px; color: var(--muted); font-family: 'DM Mono', monospace; flex-shrink: 0; }
+    .pl-row.active .pl-idx { display: none; }
+    .pl-eq { display: none; width: 20px; align-items: flex-end; gap: 2px; height: 18px; flex-shrink: 0; }
+    .pl-row.active .pl-eq { display: flex; }
+    .pl-eqbar { width: 3px; border-radius: 1px; background: var(--accent); animation: eqAnim 0.6s ease-in-out infinite alternate; }
+    .pl-eqbar:nth-child(1) { height: 6px; }
+    .pl-eqbar:nth-child(2) { height: 14px; animation-delay: 0.2s; }
+    .pl-eqbar:nth-child(3) { height: 9px; animation-delay: 0.4s; }
+    .pl-eqbar.p { animation-play-state: paused; }
+    @keyframes eqAnim { to { height: 3px; } }
+    .pl-meta { flex: 1; min-width: 0; }
+    .pl-name { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pl-row.active .pl-name { color: var(--accent); }
+    .pl-dur { font-size: 11px; color: var(--muted); font-family: 'DM Mono', monospace; flex-shrink: 0; }
+    .pl-del {
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); padding: 8px; border-radius: 8px;
+      display: flex; align-items: center; touch-action: manipulation;
+      flex-shrink: 0;
+    }
+    .pl-del:active { color: var(--danger); background: rgba(248,113,113,0.1); }
+    .pl-del svg { width: 16px; height: 16px; }
+    .pl-add-bar {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .pl-add-btn {
+      width: 100%; padding: 14px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 14px; color: var(--text);
+      font-family: 'Outfit', sans-serif; font-size: 14px; font-weight: 500;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      cursor: pointer; touch-action: manipulation;
+      transition: background 0.15s;
+    }
+    .pl-add-btn:active { background: var(--surface); }
+    .pl-add-btn svg { width: 18px; height: 18px; }
+
+    /* ── Upload banner (now playing page) ── */
+    .upload-banner {
+      margin: 16px 20px 0;
+      border: 1.5px dashed rgba(167,139,250,0.3);
+      border-radius: 16px;
+      padding: 20px 16px;
+      text-align: center;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: border-color 0.2s, background 0.2s;
+      flex-shrink: 0;
+    }
+    .upload-banner:active { border-color: var(--accent); background: rgba(167,139,250,0.05); }
+    .upload-banner svg { margin-bottom: 8px; }
+    .upload-banner p { font-size: 14px; color: var(--muted); }
+    .upload-banner span { font-size: 11px; color: rgba(255,255,255,0.2); font-family: 'DM Mono', monospace; }
+
+    #file-input, #file-input2 { display: none; }
+
+    /* Mini player bar on playlist tab */
+    .mini-bar {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 20px;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .mini-info { flex: 1; min-width: 0; }
+    .mini-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+    .mini-sub { font-size: 11px; color: var(--muted); font-family: 'DM Mono', monospace; }
+    .mini-play {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: var(--accent); border: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      touch-action: manipulation; flex-shrink: 0;
+    }
+    .mini-play svg { width: 16px; height: 16px; color: #0a0a0f; }
+    .mini-bar.hidden { display: none; }
+  </style>
+</head>
+<body>
+
+<div class="glow glow1"></div>
+<div class="glow glow2"></div>
+
+<div class="screen">
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="now-playing">Now Playing</button>
+    <button class="tab-btn" data-tab="playlist">Playlist</button>
+  </div>
+
+  <!-- NOW PLAYING -->
+  <div class="page active" id="page-now-playing">
+    <!-- Upload -->
+    <div class="upload-banner" id="drop-zone">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 8px">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <p>Tap to add music files</p>
+      <span>MP3 · WAV · OGG · FLAC · M4A</span>
+      <input type="file" id="file-input" multiple accept="audio/*">
+    </div>
+
+    <div class="np-scroll">
+      <!-- Album art -->
+      <div class="art-container">
+        <div class="art-shadow"></div>
+        <div class="art-box">
+          <div class="art-gradient"></div>
+          <div class="art-note">♪</div>
+          <div class="art-rings paused" id="art-rings">
+            <div class="ring"></div><div class="ring"></div><div class="ring"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Info -->
+      <div class="np-info">
+        <div class="np-title" id="np-title">No track loaded</div>
+        <div class="np-sub" id="np-sub">tap above to add music</div>
+      </div>
+
+      <!-- Progress -->
+      <div class="np-progress">
+        <div class="prog-track" id="prog-track">
+          <div class="prog-fill" id="prog-fill"></div>
+          <div class="prog-thumb" id="prog-thumb"></div>
+          <input type="range" class="prog-input" id="progress" min="0" max="100" value="0" step="0.1">
+        </div>
+        <div class="prog-times">
+          <span id="time-cur">0:00</span>
+          <span id="time-dur">0:00</span>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="np-controls">
+        <button class="ctrl" id="btn-shuffle" aria-label="Shuffle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/>
+            <polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/>
+          </svg>
+        </button>
+        <button class="ctrl" id="btn-prev" aria-label="Previous">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/>
+          </svg>
+        </button>
+        <button class="play-ctrl" id="btn-play" aria-label="Play/Pause">
+          <svg id="play-icon" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        </button>
+        <button class="ctrl" id="btn-next" aria-label="Next">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>
+          </svg>
+        </button>
+        <button class="ctrl" id="btn-repeat" aria-label="Repeat">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/>
+            <polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Volume -->
+      <div class="np-vol">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+        </svg>
+        <input type="range" class="vol-range" id="volume" min="0" max="100" value="80">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- PLAYLIST -->
+  <div class="page" id="page-playlist">
+    <div class="pl-page-inner">
+      <!-- Mini bar -->
+      <div class="mini-bar hidden" id="mini-bar">
+        <div class="mini-info">
+          <div class="mini-title" id="mini-title">—</div>
+          <div class="mini-sub" id="mini-sub">not playing</div>
+        </div>
+        <button class="mini-play" id="mini-play" aria-label="Play/Pause">
+          <svg id="mini-icon" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        </button>
+      </div>
+
+      <div class="pl-topbar">
+        <span class="pl-title-txt">Playlist</span>
+        <span class="pl-count" id="pl-count">0 tracks</span>
+      </div>
+
+      <div class="pl-list" id="pl-list">
+        <div class="pl-empty-msg" id="pl-empty">— no tracks yet —</div>
+      </div>
+
+      <div class="pl-add-bar">
+        <button class="pl-add-btn" id="add-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          Add Music Files
+        </button>
+        <input type="file" id="file-input2" multiple accept="audio/*">
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const audio = new Audio();
+  let tracks = [], currentIdx = -1, isPlaying = false, shuffle = false, repeat = false;
+
+  const fmt = s => isNaN(s) ? '0:00' : `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+  const clean = n => n.replace(/\.[^/.]+$/,'').replace(/[_\-]+/g,' ');
+
+  // Tabs
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('page-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  function loadFiles(files) {
+    Array.from(files).forEach(file => {
+      const url = URL.createObjectURL(file);
+      const t = { url, name: clean(file.name), type: file.type.replace('audio/','').toUpperCase(), duration: 0 };
+      tracks.push(t);
+      const i = tracks.length - 1;
+      const tmp = new Audio(url);
+      tmp.addEventListener('loadedmetadata', () => { tracks[i].duration = tmp.duration; renderPlaylist(); updateMiniBar(); });
+    });
+    renderPlaylist();
+    if (currentIdx === -1 && tracks.length > 0) loadTrack(0);
+  }
+
+  function renderPlaylist() {
+    const list = document.getElementById('pl-list');
+    const empty = document.getElementById('pl-empty');
+    document.getElementById('pl-count').textContent = tracks.length + (tracks.length === 1 ? ' track' : ' tracks');
+    if (!tracks.length) { list.innerHTML = ''; list.appendChild(empty); return; }
+    empty.style.display = 'none';
+    const frag = document.createDocumentFragment();
+    tracks.forEach((t, i) => {
+      const row = document.createElement('div');
+      row.className = 'pl-row' + (i === currentIdx ? ' active' : '');
+      row.innerHTML = `
+        <span class="pl-idx">${i+1}</span>
+        <div class="pl-eq">
+          <div class="pl-eqbar${isPlaying?'':' p'}"></div>
+          <div class="pl-eqbar${isPlaying?'':' p'}"></div>
+          <div class="pl-eqbar${isPlaying?'':' p'}"></div>
+        </div>
+        <div class="pl-meta"><div class="pl-name">${t.name}</div></div>
+        <span class="pl-dur">${t.duration ? fmt(t.duration) : '—'}</span>
+        <button class="pl-del" data-i="${i}" aria-label="Remove">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>`;
+      row.addEventListener('click', e => {
+        if (e.target.closest('.pl-del')) return;
+        loadTrack(i); playAudio();
+      });
+      row.querySelector('.pl-del').addEventListener('click', e => {
+        e.stopPropagation();
+        const idx = +e.currentTarget.dataset.i;
+        URL.revokeObjectURL(tracks[idx].url);
+        tracks.splice(idx, 1);
+        if (currentIdx === idx) stopPlayer();
+        else if (currentIdx > idx) currentIdx--;
+        renderPlaylist(); updateMiniBar();
+      });
+      frag.appendChild(row);
+    });
+    list.innerHTML = ''; list.appendChild(frag);
+  }
+
+  function loadTrack(idx) {
+    if (idx < 0 || idx >= tracks.length) return;
+    currentIdx = idx;
+    const t = tracks[idx];
+    audio.src = t.url;
+    document.getElementById('np-title').textContent = t.name;
+    document.getElementById('np-sub').textContent = t.type + (t.duration ? ' · ' + fmt(t.duration) : '');
+    document.getElementById('time-cur').textContent = '0:00';
+    document.getElementById('time-dur').textContent = t.duration ? fmt(t.duration) : '0:00';
+    setProgress(0);
+    renderPlaylist(); updateMiniBar();
+  }
+
+  function stopPlayer() {
+    audio.pause(); audio.src = '';
+    isPlaying = false; currentIdx = -1;
+    setPlayIcon(false);
+    document.getElementById('art-rings').classList.add('paused');
+    document.getElementById('np-title').textContent = 'No track loaded';
+    document.getElementById('np-sub').textContent = 'tap above to add music';
+    setProgress(0);
+    document.getElementById('time-cur').textContent = '0:00';
+    document.getElementById('time-dur').textContent = '0:00';
+    renderPlaylist(); updateMiniBar();
+  }
+
+  function playAudio() {
+    if (!tracks.length || currentIdx === -1) return;
+    audio.play().then(() => {
+      isPlaying = true;
+      setPlayIcon(true);
+      document.getElementById('art-rings').classList.remove('paused');
+      renderPlaylist(); updateMiniBar();
+    }).catch(() => {});
+  }
+
+  function pauseAudio() {
+    audio.pause(); isPlaying = false;
+    setPlayIcon(false);
+    document.getElementById('art-rings').classList.add('paused');
+    renderPlaylist(); updateMiniBar();
+  }
+
+  function setPlayIcon(playing) {
+    const icon = playing
+      ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
+      : '<polygon points="5 3 19 12 5 21 5 3"/>';
+    document.getElementById('play-icon').innerHTML = icon;
+    document.getElementById('mini-icon').innerHTML = icon;
+  }
+
+  function setProgress(pct) {
+    document.getElementById('prog-fill').style.width = pct + '%';
+    document.getElementById('prog-thumb').style.left = pct + '%';
+    document.getElementById('progress').value = pct;
+  }
+
+  function updateMiniBar() {
+    const bar = document.getElementById('mini-bar');
+    if (currentIdx === -1) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    const t = tracks[currentIdx];
+    document.getElementById('mini-title').textContent = t.name;
+    document.getElementById('mini-sub').textContent = isPlaying ? 'playing' : 'paused';
+  }
+
+  function nextTrack() {
+    if (!tracks.length) return;
+    const next = shuffle ? Math.floor(Math.random() * tracks.length) : (currentIdx + 1) % tracks.length;
+    loadTrack(next); playAudio();
+  }
+  function prevTrack() {
+    if (!tracks.length) return;
+    if (audio.currentTime > 3) { audio.currentTime = 0; return; }
+    loadTrack(currentIdx <= 0 ? tracks.length - 1 : currentIdx - 1); playAudio();
+  }
+
+  audio.addEventListener('timeupdate', () => {
+    if (!audio.duration) return;
+    const pct = (audio.currentTime / audio.duration) * 100;
+    setProgress(pct);
+    document.getElementById('time-cur').textContent = fmt(audio.currentTime);
+    document.getElementById('time-dur').textContent = fmt(audio.duration);
+  });
+  audio.addEventListener('ended', () => { repeat ? (audio.currentTime = 0, playAudio()) : nextTrack(); });
+
+  document.getElementById('progress').addEventListener('input', e => {
+    if (audio.duration) audio.currentTime = (e.target.value / 100) * audio.duration;
+  });
+  document.getElementById('volume').addEventListener('input', e => { audio.volume = e.target.value / 100; });
+  audio.volume = 0.8;
+
+  document.getElementById('btn-play').addEventListener('click', () => isPlaying ? pauseAudio() : playAudio());
+  document.getElementById('mini-play').addEventListener('click', () => isPlaying ? pauseAudio() : playAudio());
+  document.getElementById('btn-next').addEventListener('click', nextTrack);
+  document.getElementById('btn-prev').addEventListener('click', prevTrack);
+  document.getElementById('btn-shuffle').addEventListener('click', () => {
+    shuffle = !shuffle;
+    document.getElementById('btn-shuffle').classList.toggle('on', shuffle);
+  });
+  document.getElementById('btn-repeat').addEventListener('click', () => {
+    repeat = !repeat;
+    document.getElementById('btn-repeat').classList.toggle('on', repeat);
+  });
+
+  ['file-input','file-input2'].forEach(id => {
+    document.getElementById(id).addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+  });
+
+  document.getElementById('drop-zone').addEventListener('click', () => document.getElementById('file-input').click());
+  document.getElementById('add-btn').addEventListener('click', () => document.getElementById('file-input2').click());
+</script>
+</body>
+</html>
